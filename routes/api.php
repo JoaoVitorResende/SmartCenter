@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ConversationController;
+use App\Http\Controllers\MessageController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -15,4 +17,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/users/{id}', [UserController::class, 'show'])->whereNumber('id');
     Route::put('/users/{id}', [UserController::class, 'update'])->whereNumber('id');
     Route::delete('/users/{id}', [UserController::class, 'destroy'])->whereNumber('id');
+
+    Route::get('/conversations', [ConversationController::class, 'index']);
+    Route::post('/conversations', [ConversationController::class, 'store']);
+    Route::get('/conversations/{id}', [ConversationController::class, 'show'])->whereNumber('id');
+    Route::get('/conversations/{id}/messages', [MessageController::class, 'index'])->whereNumber('id');
+    Route::post('/conversations/{id}/messages', [MessageController::class, 'store'])->whereNumber('id');
 });
