@@ -1,123 +1,96 @@
 # SmartCenter
 
-Customer support platform where an AI classifies incoming requests and routes them to the right department. Human operators handle the conversation after routing. The AI only classifies and routes; it never answers the customer.
+Customer support platform where authenticated users chat with support, and a locally hosted AI classifies each request and routes it to the right department. Human operators handle the conversation after routing.
 
-This repository is the Laravel backend. It started as a simple user registration API and is being evolved into the SmartCenter architecture.
+The AI only classifies and routes. It never replies to the user or resolves requests.
 
 ## Status
 
-- [x] User registration and CRUD
-- [x] Authentication with Laravel Sanctum (token based)
-- [x] Phase 1 database schema (migrations, models, enums, seeders)
-- [ ] Chat (conversations and messages)
-- [ ] Real time with Laravel Reverb
-- [ ] Queue processing with RabbitMQ
-- [ ] Local AI classification with Ollama
-- [ ] Operator panels and ticket assignment
-- [ ] Scalability and load tests
+Work in progress. Implemented so far:
 
-## Stack
+- User registration and token-based authentication (Laravel Sanctum)
+- Angular frontend with login, auth guard and HTTP interceptor
 
-- PHP 8.2+ and Laravel
-- Laravel Sanctum for API authentication
-- SQLite for local development (PostgreSQL is the target database)
-- Planned: RabbitMQ with Laravel Queue, Laravel Reverb, Redis, Ollama, Angular frontend
+Planned (see the architecture document, phases 2 to 7):
 
-## Getting started
+- Chat (conversations and messages)
+- Real-time updates with Laravel Reverb
+- Asynchronous processing with RabbitMQ and Laravel Queue
+- Local message classification with Ollama
+- Operator panels, ticket assignment and status
+- Containerization and load testing
 
-Requirements: PHP 8.2+ and Composer.
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Backend | PHP / Laravel |
+| Frontend | Angular |
+| Database | PostgreSQL |
+| Messaging | RabbitMQ + Laravel Queue |
+| Real time | Laravel Reverb |
+| Local AI | Ollama |
+
+Architecture: modular monolith.
+
+## Repository structure
+
+```
+SmartCenter/
+  app/ routes/ database/ ...   Laravel backend
+  frontend/                    Angular frontend
+```
+
+## Running locally
+
+Requirements: PHP, Composer, Node.js and the Angular CLI (`npm install -g @angular/cli`). The database configured in `.env` must be running before the migrations.
+
+### First-time setup
+
+Backend:
 
 ```bash
-git clone https://github.com/JoaoVitorResende/SmartCenter.git
-cd SmartCenter
 composer install
 cp .env.example .env
 php artisan key:generate
-php artisan migrate --seed
+php artisan migrate
+```
+
+Frontend:
+
+```bash
+cd frontend
+npm install
+```
+
+### Start the project
+
+Use two terminal tabs.
+
+Backend (API at `http://localhost:8000/api`):
+
+```bash
 php artisan serve
 ```
 
-On Windows PowerShell, use `copy .env.example .env` instead of `cp`.
+Frontend (app at `http://localhost:4200`):
 
-The API runs at `http://127.0.0.1:8000`.
-
-## Authentication
-
-Protected routes require a Sanctum token in the `Authorization` header:
-
-```
-Authorization: Bearer <token>
+```bash
+cd frontend
+ng serve
 ```
 
-Get a token with `POST /api/login`.
+Press `Ctrl + C` in each tab to stop.
 
-## Endpoints
+## API
 
 | Method | Route | Auth | Description |
 | --- | --- | --- | --- |
-| GET | /api/ping | No | Health check |
-| POST | /api/users | No | Register a user |
-| POST | /api/login | No | Log in and receive a token |
-| POST | /api/logout | Yes | Revoke the current token |
-| GET | /api/users | Yes | List users |
-| GET | /api/users/{id} | Yes | Get a user by id |
-| PUT | /api/users/{id} | Yes | Update a user |
-| DELETE | /api/users/{id} | Yes | Delete a user |
-
-Example:
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/users \
-  -H "Accept: application/json" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"Jane Doe","email":"jane@example.com","password":"a-strong-password"}'
-```
-
-The `role` field is ignored on registration. New users are always created as `customer`.
-
-## Data model
-
-| Table | Purpose |
-| --- | --- |
-| users | Users, with a role (customer, operator, admin) |
-| operators | Operators linked to a user and a department |
-| departments | Departments, including a triage department |
-| categories | Request categories, each mapped to a department |
-| conversations | Customer conversations |
-| messages | Messages, with sender type (customer, operator, system) |
-| tickets | Support requests, one per conversation |
-| ticket_assignments | History of operator assignments |
-| ai_classifications | History of AI classifications for auditing |
-
-The AI returns only a category. The backend maps the category to a department. Low confidence results go to the triage department for manual handling.
-
-## Project structure
-
-```
-app/
-  Models/User.php
-  Modules/
-    ArtificialIntelligence/
-    Chat/
-    Departments/
-    Operators/
-    Tickets/
-    Users/
-database/
-  migrations/
-  seeders/
-tests/
-  Feature/
-```
-
-Each module groups its own models and enums. Controllers, services, jobs and events will be added to the modules as the phases advance.
-
-## Tests
-
-```bash
-php artisan test
-```
-
-## Roadmap
-
-The implementation follows seven phases: foundation, chat, real time, messaging, local AI, operators and scalability. Phase 1 is done.
+| GET | `/api/ping` | No | Health check |
+| POST | `/api/users` | No | Create a user |
+| POST | `/api/login` | No | Returns `{ token, user }` |
+| POST | `/api/logout` | Bearer token | Revokes the current token |
+| GET | `/api/users` | Bearer token | List users |
+| GET | `/api/users/{id}` | Bearer token | Show a user |
+| PUT | `/api/users/{id}` | Bearer token | Update a user |
+| DELETE | `/api/users/{id}` | Bearer token | Delete a user |
