@@ -1,8 +1,9 @@
 import { DatePipe } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { RealtimeService } from '../../core/realtime/realtime.service';
 import { ChatService, Conversation, Message } from './chat.service';
 
 @Component({
@@ -93,8 +94,9 @@ import { ChatService, Conversation, Message } from './chat.service';
     `,
   ],
 })
-export class ChatComponent implements OnInit {
+export class ChatComponent implements OnInit, OnDestroy {
   private readonly chatService = inject(ChatService);
+  private readonly realtimeService = inject(RealtimeService);
   private readonly router = inject(Router);
   readonly authService = inject(AuthService);
 
@@ -110,6 +112,10 @@ export class ChatComponent implements OnInit {
     this.loadConversations();
   }
 
+  ngOnDestroy(): void {
+    this.realtimeService.leave();
+  }
+
   isMine(message: Message): boolean {
     const currentUser = this.authService.user();
 
@@ -121,11 +127,13 @@ export class ChatComponent implements OnInit {
   }
 
   logout(): void {
+    this.realtimeService.disconnect();
     this.authService.logout();
     this.router.navigate(['/login']);
   }
 
   newConversation(): void {
+    this.realtimeService.leave();
     this.selectedId.set(null);
     this.messages.set([]);
     this.error.set(null);
@@ -136,7 +144,11 @@ export class ChatComponent implements OnInit {
     this.error.set(null);
 
     this.chatService.getMessages(id).subscribe({
-      next: (list) => this.messages.set(list),
+      next: (list) => {
+        this.messages.set(list);
+        // Passa a escutar a conversa só depois do histórico carregado.
+        this.realtimeService.subscribe(id, (message) => this.appendMessage(message));
+      },
       error: () => this.error.set('Não foi possível carregar as mensagens.'),
     });
   }
@@ -184,7 +196,7 @@ export class ChatComponent implements OnInit {
 
     this.chatService.sendMessage(conversationId, content).subscribe({
       next: (message) => {
-        this.messages.update((list) => [...list, message]);
+        this.appendMessage(message);
         this.draft = '';
         this.sending.set(false);
       },
@@ -192,6 +204,20 @@ export class ChatComponent implements OnInit {
         this.error.set('Não foi possível enviar a mensagem.');
         this.sending.set(false);
       },
+    });
+  }
+
+  // A mesma mensagem pode chegar pela resposta HTTP e pelo WebSocket:
+  // só entra na lista se o id ainda não estiver nela.
+  private appendMessage(message: Message): void {
+    this.messages.update((list) => {
+      const alreadyExists = list.some((item) => item.id === message.id);
+
+      if (alreadyExists) {
+        return list;
+      }
+
+      return [...list, message];
     });
   }
 

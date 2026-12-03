@@ -6,9 +6,11 @@ use App\Http\Requests\StoreMessageRequest;
 use App\Http\Resources\ConversationResource;
 use App\Modules\Chat\Enums\ConversationStatus;
 use App\Modules\Chat\Enums\SenderType;
+use App\Modules\Chat\Events\MessageSent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class ConversationController extends Controller
 {
@@ -35,21 +37,30 @@ class ConversationController extends Controller
 
         // Conversa e primeira mensagem são gravadas juntas:
         // a mensagem só é considerada recebida depois de persistida.
-        $conversation = DB::transaction(function () use ($user, $request) {
+        $result = DB::transaction(function () use ($user, $request) {
             $conversation = $user->conversations()->create([
                 'status' => ConversationStatus::Open,
             ]);
 
-            $conversation->messages()->create([
+            $message = $conversation->messages()->create([
                 'sender_id' => $user->id,
                 'sender_type' => SenderType::Customer,
                 'content' => trim($request->validated('content')),
             ]);
 
-            return $conversation;
+            return ['conversation' => $conversation, 'message' => $message];
         });
 
-        return (new ConversationResource($conversation))->response()->setStatusCode(201);
+        // Só depois do commit a mensagem é publicada em tempo real.
+        // Se o Reverb estiver fora do ar, a mensagem já está salva:
+        // registra o erro e não derruba a resposta.
+        try {
+            MessageSent::dispatch($result['message']);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return (new ConversationResource($result['conversation']))->response()->setStatusCode(201);
     }
 
     public function show(Request $request, int $id): JsonResponse
