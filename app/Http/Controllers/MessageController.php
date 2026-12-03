@@ -6,6 +6,7 @@ use App\Http\Requests\StoreMessageRequest;
 use App\Http\Resources\MessageResource;
 use App\Modules\Chat\Enums\ConversationStatus;
 use App\Modules\Chat\Enums\SenderType;
+use App\Modules\Chat\Events\MessageSent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -57,6 +58,9 @@ class MessageController extends Controller
 
         // Atualiza updated_at para a conversa subir na listagem.
         $conversation->touch();
+
+        // Só depois de gravada a mensagem é publicada em tempo real.
+        MessageSent::dispatch($message);
 
         return (new MessageResource($message))->response()->setStatusCode(201);
     }
