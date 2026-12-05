@@ -1,7 +1,7 @@
 export const environment = {
-  production: true,
+  production: false,
   apiUrl: 'http://localhost:8000/api',
-  reverbKey: 'vskppqt8uu9jozovfc50',
+  reverbKey: '6lvnbn5ussyydamiluft',
   reverbHost: 'localhost',
   reverbPort: 8080,
 };

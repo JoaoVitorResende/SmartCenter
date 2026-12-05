@@ -9,6 +9,7 @@ use App\Modules\Chat\Enums\SenderType;
 use App\Modules\Chat\Events\MessageSent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Throwable;
 
 class MessageController extends Controller
 {
@@ -60,7 +61,13 @@ class MessageController extends Controller
         $conversation->touch();
 
         // Só depois de gravada a mensagem é publicada em tempo real.
-        MessageSent::dispatch($message);
+        // Se o Reverb estiver fora do ar, a mensagem já está salva:
+        // registra o erro e não derruba a resposta.
+        try {
+            MessageSent::dispatch($message);
+        } catch (Throwable $e) {
+            report($e);
+        }
 
         return (new MessageResource($message))->response()->setStatusCode(201);
     }
