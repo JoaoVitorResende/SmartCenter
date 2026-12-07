@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreMessageRequest;
 use App\Http\Resources\MessageResource;
+use App\Modules\ArtificialIntelligence\Jobs\ClassifyMessageJob;
 use App\Modules\Chat\Enums\ConversationStatus;
 use App\Modules\Chat\Enums\SenderType;
 use App\Modules\Chat\Events\MessageSent;
@@ -60,11 +61,17 @@ class MessageController extends Controller
         // Atualiza updated_at para a conversa subir na listagem.
         $conversation->touch();
 
-        // Só depois de gravada a mensagem é publicada em tempo real.
-        // Se o Reverb estiver fora do ar, a mensagem já está salva:
+        // Depois de gravada, a mensagem segue para o tempo real e para a classificação.
+        // Se a fila ou o Reverb falharem, a mensagem já está salva:
         // registra o erro e não derruba a resposta.
         try {
             MessageSent::dispatch($message);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        try {
+            ClassifyMessageJob::dispatch($message->id);
         } catch (Throwable $e) {
             report($e);
         }

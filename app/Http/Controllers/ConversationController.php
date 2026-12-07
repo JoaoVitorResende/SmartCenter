@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreMessageRequest;
 use App\Http\Resources\ConversationResource;
+use App\Modules\ArtificialIntelligence\Jobs\ClassifyMessageJob;
 use App\Modules\Chat\Enums\ConversationStatus;
 use App\Modules\Chat\Enums\SenderType;
 use App\Modules\Chat\Events\MessageSent;
@@ -51,11 +52,17 @@ class ConversationController extends Controller
             return ['conversation' => $conversation, 'message' => $message];
         });
 
-        // Só depois do commit a mensagem é publicada em tempo real.
-        // Se o Reverb estiver fora do ar, a mensagem já está salva:
+        // Só depois do commit a mensagem segue para o tempo real e para a classificação.
+        // Se a fila ou o Reverb falharem, a mensagem já está salva:
         // registra o erro e não derruba a resposta.
         try {
             MessageSent::dispatch($result['message']);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        try {
+            ClassifyMessageJob::dispatch($result['message']->id);
         } catch (Throwable $e) {
             report($e);
         }
