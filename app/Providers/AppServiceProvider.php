@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Modules\ArtificialIntelligence\Contracts\MessageClassifierInterface;
+use App\Modules\ArtificialIntelligence\Services\OllamaClassifier;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -11,7 +13,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(MessageClassifierInterface::class, OllamaClassifier::class);
     }
 
     /**
