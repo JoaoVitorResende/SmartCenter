@@ -57,6 +57,15 @@ return [
             ],
             'queue' => env('RABBITMQ_QUEUE', 'default'),
             'after_commit' => false,
+            'options' => [
+                'queue' => [
+                    // Jobs que estouram as tentativas são republicados
+                    // na exchange de falhas (DLQ) com a chave "default.failed".
+                    'reroute_failed' => true,
+                    'failed_exchange' => 'smartcenter.failed',
+                    'failed_routing_key' => '%s.failed',
+                ],
+            ],
         ],
 
         'beanstalkd' => [

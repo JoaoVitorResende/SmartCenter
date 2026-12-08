@@ -40,11 +40,20 @@ class ClassifyMessageJob implements ShouldQueue
             return;
         }
 
-        // Fase 4: só registra a passagem pela fila.
-        // Na Fase 5 a chamada ao Ollama entra aqui.
         Log::info('ClassifyMessageJob: mensagem recebida para classificação.', [
             'message_id' => $message->id,
             'conversation_id' => $message->conversation_id,
+        ]);
+    }
+
+    /**
+     * Chamado quando o Job esgota as tentativas.
+     */
+    public function failed(?\Throwable $exception): void
+    {
+        Log::error('ClassifyMessageJob: esgotou as tentativas.', [
+            'message_id' => $this->messageId,
+            'error' => $exception?->getMessage(),
         ]);
     }
 }
