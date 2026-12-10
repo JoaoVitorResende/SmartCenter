@@ -6,6 +6,7 @@ use App\Modules\ArtificialIntelligence\Contracts\MessageClassifierInterface;
 use App\Modules\ArtificialIntelligence\DTOs\ClassificationResult;
 use App\Modules\ArtificialIntelligence\Enums\MessageCategory;
 use App\Modules\ArtificialIntelligence\Exceptions\ClassificationException;
+use App\Modules\ArtificialIntelligence\Exceptions\InvalidOutputException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
@@ -17,7 +18,7 @@ Você classifica solicitações de clientes de uma empresa. Escolha UMA categori
 - COMPLAINT: reclamação sobre atendimento, produto ou experiência ruim.
 - SERVICE: dúvida ou pedido sobre um serviço contratado.
 - TECHNICAL_SUPPORT: problema técnico, erro, aplicativo ou site que não funciona.
-- FINANCIAL: cobrança, boleto, fatura, pagamento ou cartão.
+- BILLING: cobrança, boleto, fatura, pagamento ou cartão.
 Responda somente JSON com category e confidence (de 0 a 1). Nunca responda ao cliente.
 TXT;
 
@@ -42,31 +43,31 @@ TXT;
         $content = $response->json('message.content');
 
         if (!is_string($content) || trim($content) === '') {
-            throw new ClassificationException('Ollama devolveu uma resposta vazia.');
+            throw new InvalidOutputException('Ollama devolveu uma resposta vazia.');
         }
 
         $data = json_decode($content, true);
 
         if (!is_array($data)) {
-            throw new ClassificationException('A resposta do Ollama não é um JSON válido.');
+            throw new InvalidOutputException('A resposta do Ollama não é um JSON válido.', $content);
         }
 
         $rawCategory = $data['category'] ?? null;
 
         if (!is_string($rawCategory)) {
-            throw new ClassificationException('A resposta do Ollama não traz a categoria.');
+            throw new InvalidOutputException('A resposta do Ollama não traz a categoria.', $content);
         }
 
         $category = MessageCategory::tryFrom($rawCategory);
 
         if ($category === null) {
-            throw new ClassificationException('Categoria inválida devolvida pelo Ollama: ' . $rawCategory);
+            throw new InvalidOutputException('Categoria inválida devolvida pelo Ollama: ' . $rawCategory, $content);
         }
 
         $rawConfidence = $data['confidence'] ?? null;
 
         if (!is_numeric($rawConfidence)) {
-            throw new ClassificationException('A resposta do Ollama não traz uma confiança numérica.');
+            throw new InvalidOutputException('A resposta do Ollama não traz uma confiança numérica.', $content);
         }
 
         // Mantém a confiança entre 0 e 1, mesmo que o modelo saia da faixa.
@@ -74,7 +75,7 @@ TXT;
 
         $durationMs = (int) round((hrtime(true) - $startedAt) / 1_000_000);
 
-        return new ClassificationResult($category, $confidence, $model, $durationMs);
+        return new ClassificationResult($category, $confidence, $model, $durationMs, $data);
     }
 
     /**

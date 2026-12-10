@@ -6,7 +6,7 @@ enum MessageCategory: string
 {
     case Complaint = 'COMPLAINT';
     case Refund = 'REFUND';
+    case Billing = 'BILLING';
     case Service = 'SERVICE';
     case TechnicalSupport = 'TECHNICAL_SUPPORT';
-    case Financial = 'FINANCIAL';
 }
