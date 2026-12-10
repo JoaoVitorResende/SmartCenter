@@ -5,92 +5,80 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
 ![RabbitMQ](https://img.shields.io/badge/RabbitMQ-FF6600?style=for-the-badge&logo=rabbitmq&logoColor=white)
 
-Plataforma de atendimento ao cliente construída em **PHP / Laravel** como **monólito modular**, com processamento assíncrono via **RabbitMQ**, tempo real com **Laravel Reverb** e classificação de solicitações por uma IA local (**Ollama**).
+Customer service platform built with **PHP / Laravel** as a **modular monolith**, with asynchronous processing via **RabbitMQ**, real time with **Laravel Reverb**, and request classification by a local AI (**Ollama**).
 
-A IA somente classifica e direciona. Ela não responde ao usuário nem resolve solicitações: o atendimento após o direcionamento é feito por operadores humanos.
+The AI only classifies and routes. It does not answer users or resolve requests: after routing, the service is handled by human operators.
 
-## Repositórios
+## Repository structure
 
-| Serviço | Repositório | Responsabilidade |
-|---|---|---|
-| SmartCenter | [SmartCenter](https://github.com/JoaoVitorResende/SmartCenter) | API Laravel, workers, Reverb e módulos de negócio |
-| SmartCenter Web | A definir | Chat do usuário e painéis dos operadores (Angular) |
+| Folder | Content |
+|---|---|
+| `/` | Laravel API, workers, Reverb and business modules |
+| `frontend/` | Angular: login, user chat and (coming soon) operator panels |
 
-## Arquitetura
+## Architecture
 
 ```mermaid
 flowchart LR
-    Angular["Angular<br/><small>chat e painéis</small>"]
-    LB["Load Balancer<br/><small>HTTP + WebSocket</small>"]
+    Angular["Angular<br/><small>chat and panels</small>"]
 
-    subgraph Laravel["Laravel (monólito modular)"]
-        Api["Laravel API<br/><small>auth, regras, persistência</small>"]
-        Reverb["Laravel Reverb<br/><small>eventos em tempo real</small>"]
-        Worker["Queue Workers<br/><small>consomem Jobs</small>"]
+    subgraph Laravel["Laravel (modular monolith)"]
+        Api["Laravel API<br/><small>Sanctum, rules, persistence</small>"]
+        Reverb["Laravel Reverb<br/><small>real-time events</small>"]
+        Worker["Queue Worker<br/><small>ClassifyMessageJob</small>"]
     end
 
-    subgraph Data["Dados"]
-        Pg[("PostgreSQL<br/><small>mensagens, tickets, histórico</small>")]
-        Redis[("Redis<br/><small>proposto</small>")]
+    Pg[("PostgreSQL<br/><small>messages, tickets, history</small>")]
+
+    subgraph Async["Messaging"]
+        Rabbit["RabbitMQ<br/><small>default queue + DLQ</small>"]
     end
 
-    subgraph Async["Mensageria"]
-        Rabbit["RabbitMQ<br/><small>fila + DLQ</small>"]
-    end
+    Ollama["Ollama<br/><small>llama3.2:3b</small>"]
 
-    subgraph AI["IA local"]
-        Ollama["Ollama<br/><small>classificação</small>"]
-    end
-
-    Angular --> LB
-    LB --> Api
-    LB <-.-> Reverb
+    Angular --> Api
+    Angular <-. WebSocket .-> Reverb
 
     Api --> Pg
     Api -.-> Rabbit
+    Api -.-> Reverb
     Rabbit -.-> Worker
     Worker --> Ollama
     Worker --> Pg
-    Worker -.-> Reverb
-    Reverb -.-> Redis
 ```
 
-**Legenda:** setas sólidas = chamadas síncronas; tracejadas = assíncrono (Jobs e eventos) ou WebSocket.
+**Legend:** solid arrows = synchronous calls; dashed = asynchronous (Jobs and events) or WebSocket.
 
-## Componentes
+## Components
 
-**Angular** - front-end. Consome a API e recebe eventos em tempo real. Oferece o chat do usuário e os painéis dos operadores por departamento.
+**Angular** - front-end. Authenticates with a Bearer token (Sanctum), consumes the API and listens to the conversation's private channel via Laravel Echo.
 
-**Load Balancer / Reverse Proxy** - distribui requisições HTTP e conexões WebSocket entre as instâncias.
+**Laravel API** - authentication, validation, business rules and persistence. Saves the message, dispatches the Job and the event, and acknowledges receipt without waiting for the AI.
 
-**Laravel API** - autenticação, autorização, validação, regras de negócio e persistência. Confirma o recebimento da mensagem sem esperar a IA.
+**Laravel Reverb** - delivers the `MessageSent` event over WebSocket on the private channel `conversations.{id}`, authorized per user.
 
-**Laravel Reverb** - entrega eventos (`MessageSent`, `TicketCreated`, `TicketAssigned`, `TicketUpdated`) por WebSocket em canais privados e autorizados.
+**RabbitMQ + Laravel Queue** - carries the `ClassifyMessageJob` (3 attempts with backoff). Once the attempts are exhausted, the Job is routed to the DLQ.
 
-**RabbitMQ + Laravel Queue** - transporta os Jobs de classificação. Falhas são reprocessadas e, ao exceder as tentativas, isoladas em uma DLQ.
+**Queue Worker** - consumes the Job, calls the classifier, stores the result and creates the ticket.
 
-**Queue Workers** - consomem os Jobs, chamam a IA, validam o resultado e criam ou atualizam o ticket.
+**Ollama** - runs the `llama3.2:3b` model locally and returns the classification as structured JSON (JSON Schema).
 
-**Ollama** - executa o modelo de linguagem em infraestrutura própria e retorna uma classificação estruturada.
+**PostgreSQL** - transactional data and history, including every classification for auditing.
 
-**PostgreSQL** - dados transacionais e histórico do atendimento, incluindo o histórico de classificações para auditoria.
-
-## Módulos
+## Modules
 
 ```
 app/Modules/
-  Authentication/        login, logout, autenticação e autorização
-  Users/                 cadastro e gestão de usuários
-  Operators/             cadastro, permissões e gestão de operadores
-  Departments/           cadastro e gestão de departamentos
-  Chat/                  conversas, mensagens, eventos e histórico
-  Tickets/               criação, direcionamento, atribuição e status
-  ArtificialIntelligence/ contratos, integração com Ollama, DTOs e classificação
+  Chat/                    conversations, messages, enums and events
+  Tickets/                 ticket creation and routing (TicketService)
+  ArtificialIntelligence/  classifier, categories and ClassifyMessageJob
 ```
 
-## Fluxos principais
+Controllers live in `App\Http\Controllers`, using Resources (`ConversationResource`, `MessageResource`) and Form Requests.
 
-### Envio de mensagem e classificação
+## Main flows
+
+### Sending a message and classification
 
 ```mermaid
 sequenceDiagram
@@ -102,58 +90,165 @@ sequenceDiagram
     participant O as Ollama
     participant RV as Reverb
 
-    F->>A: POST mensagem
-    A->>DB: valida e grava a mensagem
-    A-->>R: publica Job de classificação
-    A->>F: confirma o recebimento
-    R-->>W: entrega o Job
-    W->>O: solicita classificação
-    O->>W: categoria, departamento e confiança
-    W->>DB: valida e cria/atualiza o ticket
-    W-->>RV: publica TicketCreated
-    RV-->>F: atualiza o painel do departamento
+    F->>A: POST /api/conversations/{id}/messages
+    A->>DB: validates and saves the message
+    A-->>RV: dispatches MessageSent
+    RV-->>F: message in real time
+    A-->>R: publishes ClassifyMessageJob
+    A->>F: 201 (without waiting for the AI)
+    R-->>W: delivers the Job
+    W->>O: requests classification
+    O->>W: category and confidence
+    W->>DB: saves ai_classifications and creates the ticket
 ```
 
-### Atendimento humano
+A new conversation follows the same flow: the first message is saved in the same transaction as the conversation.
 
-1. O operador do departamento vê o ticket no painel, recebido em tempo real.
-2. Ele assume o ticket. A atribuição é protegida contra concorrência, então dois operadores não assumem o mesmo ticket.
-3. O operador responde pelo chat e o usuário recebe a mensagem via Reverb.
+### Classification and routing
 
-### Triagem manual
+1. The worker sends the text to Ollama and receives a category and a confidence score.
+2. The result is stored in `ai_classifications`.
+3. If the confidence is greater than or equal to `smartcenter.classification.min_confidence` (0.7), the ticket is created in the category's department.
+4. Otherwise, the ticket goes to the **triage** department for manual decision.
 
-Se a confiança da classificação ficar abaixo do limite mínimo definido pela aplicação, o ticket não é direcionado automaticamente e segue para uma fila de triagem manual.
+### Failures
 
-## Contrato de classificação
+If the Job fails 3 times, it is routed through the `smartcenter.failed` exchange to the `default.dlq` queue. The user's message is already persisted, so nothing is lost.
 
-Entrada:
+## Classification contract
+
+Input:
 
 ```json
-{ "message": "Quero cancelar minha compra e receber meu dinheiro." }
+{ "message": "I want to cancel my purchase and get my money back." }
 ```
 
-Saída esperada:
+Expected output:
 
 ```json
 {
   "category": "REFUND",
-  "department": "FINANCIAL",
   "confidence": 0.97
 }
 ```
 
-O backend valida o conteúdo e decide o que fazer. O modelo não acessa o banco nem executa SQL. A integração fica atrás da interface `MessageClassifierInterface`, com a implementação `OllamaClassifier`.
+Categories: `COMPLAINT`, `REFUND`, `BILLING`, `SERVICE`, `TECHNICAL_SUPPORT`.
 
-## Modelo de dados
+The backend validates the content and maps the category to a department. The model never accesses the database or runs SQL. The integration sits behind the `MessageClassifierInterface`, with the `OllamaClassifier` implementation registered in the `AppServiceProvider`.
+
+## API
+
+| Method | Route | Description |
+|---|---|---|
+| POST | `/api/users` | Registration (public) |
+| POST | `/api/login` | Login, returns a Bearer token |
+| POST | `/api/logout` | Logout |
+| GET/POST | `/api/conversations` | List and create conversations (with the first message) |
+| GET/POST | `/api/conversations/{id}/messages` | List and send messages |
+
+Routes protected with `auth:sanctum`.
+
+## Data model
 
 `users`, `operators`, `departments`, `conversations`, `messages`, `categories`, `tickets`, `ticket_assignments`, `ai_classifications`
 
-## Decisões de arquitetura
+User roles: customer, operator and admin. Messages store the sender type, and conversations and tickets use status enums.
 
-- **Monólito modular:** um único núcleo Laravel organizado por módulos, com processos auxiliares para tempo real, filas e IA.
-- **Persistir antes de confirmar:** a mensagem só é considerada recebida depois de gravada no PostgreSQL.
-- **IA assíncrona:** lentidão ou queda do modelo nunca bloqueia o chat nem causa perda de mensagens.
-- **IA como classificadora:** o modelo só devolve dados estruturados; o backend valida e decide.
-- **Interface para o classificador:** permite trocar provedor ou modelo sem alterar as regras de negócio.
-- **Canais privados:** usuários só recebem eventos das próprias conversas e operadores só acessam atendimentos permitidos.
--
+## Architecture decisions
+
+- **Modular monolith:** a single Laravel core organized by modules, with auxiliary processes for real time, queues and AI.
+- **Persist before acknowledging:** a message is only considered received after it is saved in PostgreSQL.
+- **Asynchronous AI:** model slowness or downtime never blocks the chat.
+- **AI as a classifier:** the model only returns structured data; the backend validates and decides the department.
+- **Classifier interface:** allows swapping the provider or model without changing business rules.
+- **Confidence-based triage:** classifications below the threshold are not routed automatically.
+- **Private channels:** users only receive events from their own conversations.
+- **Fault-tolerant broadcast:** a Reverb failure does not break message sending (try/catch in the controllers).
+- **DLQ:** Jobs that exhaust their attempts are isolated for analysis and reprocessing.
+- **RabbitMQ via adapter:** Laravel has no native driver; the project uses `vladimir-yuldashev/laravel-queue-rabbitmq`.
+
+> Redis and full containerization of the application are still proposals, not implemented decisions. Today Docker is used only for RabbitMQ.
+
+## Stack
+
+PHP, Laravel, Sanctum, Angular, Laravel Echo, PostgreSQL, RabbitMQ, Laravel Queue, Laravel Reverb, Ollama (`llama3.2:3b`) and Docker (RabbitMQ).
+
+## Scalability
+
+Long-term goal: load balancing, horizontal scaling of API, Reverb and Workers, indexes and monitoring in PostgreSQL, observability of queues, and backups with restore testing.
+
+The target of 1 million simultaneous connections is a goal to be validated with load testing, not a guaranteed capacity. Open connections and messages per second are different metrics and must be tested separately.
+
+## Status
+
+| Phase | Status |
+|---|---|
+| 1. Foundation (migrations, models, authentication) | Done |
+| 2. Chat (conversations, messages, history) | Done |
+| 3. Real time (Reverb, private channels) | Done |
+| 4. Messaging (RabbitMQ, retries, DLQ) | Done |
+| 5. Local AI (Ollama, confidence, triage) | In development (low-confidence and Ollama-down tests pending) |
+| 6. Operators (panels, assignment, replies) | Planned |
+| 7. Scalability (containers, monitoring, load tests) | Planned |
+
+## MVP acceptance criteria
+
+- [x] Registration and authentication
+- [x] Users can start a conversation
+- [x] Messages sent and received in real time
+- [x] Messages persisted in PostgreSQL
+- [x] Classification with local AI
+- [x] Tickets routed to departments
+- [x] Conversation history preserved
+- [ ] Operators view and take authorized tickets
+- [ ] Operators reply through the chat
+- [ ] Classification failures never lose messages (pending test with Ollama down)
+
+## Getting started
+
+Prerequisites: PHP, Composer, PostgreSQL, Docker, Ollama and Node.js.
+
+```bash
+git clone https://github.com/JoaoVitorResende/SmartCenter.git
+cd SmartCenter
+
+composer install
+cp .env.example .env
+php artisan key:generate
+```
+
+In the `.env`, configure the database, `QUEUE_CONNECTION=rabbitmq` and the `RABBITMQ_*` variables. Then:
+
+```bash
+docker compose up -d                 # RabbitMQ
+ollama pull llama3.2:3b
+
+php artisan migrate
+php artisan db:seed
+php artisan rabbitmq:queue-declare default
+php artisan reverb:install           # generates REVERB_APP_KEY
+```
+
+Copy the Reverb key (`reverbKey`) into the Angular `environments` files.
+
+In separate terminals:
+
+```bash
+php artisan serve
+php artisan reverb:start
+php artisan queue:work rabbitmq
+
+cd frontend
+npm install
+ng serve                             # http://localhost:4200
+```
+
+The `default` queue must have `x-dead-letter-exchange` (`smartcenter.failed`) and `x-dead-letter-routing-key` (`default.failed`) for the DLQ to work.
+
+## References
+
+- [Laravel](https://laravel.com/docs)
+- [Laravel Reverb](https://laravel.com/docs/reverb)
+- [laravel-queue-rabbitmq](https://github.com/vyuldashev/laravel-queue-rabbitmq)
+- [Ollama](https://ollama.com)
+- [Angular](https://angular.dev)
