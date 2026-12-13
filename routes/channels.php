@@ -18,3 +18,17 @@ Broadcast::channel('conversations.{conversationId}', function ($user, $conversat
     // Operadores entram na Fase 6.
     return (int) $user->id === (int) $conversation->user_id;
 });
+
+Broadcast::channel('departments.{departmentId}', function ($user, $departmentId) {
+    if (!is_numeric($departmentId)) {
+        return false;
+    }
+
+    $operator = $user->operator;
+
+    if ($operator === null) {
+        return false;
+    }
+
+    return (int) $operator->department_id === (int) $departmentId;
+});

@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ConversationController;
 use App\Http\Controllers\MessageController;
+use App\Http\Controllers\OperatorTicketController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -23,4 +24,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/conversations/{id}', [ConversationController::class, 'show'])->whereNumber('id');
     Route::get('/conversations/{id}/messages', [MessageController::class, 'index'])->whereNumber('id');
     Route::post('/conversations/{id}/messages', [MessageController::class, 'store'])->whereNumber('id');
+
+    Route::prefix('operator')->group(function () {
+        Route::get('/tickets', [OperatorTicketController::class, 'index']);
+        Route::post('/tickets/{id}/assign', [OperatorTicketController::class, 'assign'])->whereNumber('id');
+        Route::patch('/tickets/{id}/status', [OperatorTicketController::class, 'updateStatus'])->whereNumber('id');
+    });
 });

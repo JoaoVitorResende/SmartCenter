@@ -4,6 +4,7 @@ namespace App\Modules\Tickets\Services;
 
 use App\Modules\Departments\Models\Department;
 use App\Modules\Tickets\Enums\TicketStatus;
+use App\Modules\Tickets\Events\TicketCreated;
 use App\Modules\Tickets\Models\Category;
 use App\Modules\Tickets\Models\Ticket;
 
@@ -20,7 +21,7 @@ class TicketService
             return $handled;
         }
 
-        return Ticket::updateOrCreate(
+        $ticket = Ticket::updateOrCreate(
             ['conversation_id' => $conversationId],
             [
                 'category_id' => $category->id,
@@ -29,6 +30,10 @@ class TicketService
                 'status' => TicketStatus::Open,
             ],
         );
+
+        $this->notifyIfNew($ticket);
+
+        return $ticket;
     }
 
     /**
@@ -42,7 +47,7 @@ class TicketService
             return $handled;
         }
 
-        return Ticket::updateOrCreate(
+        $ticket = Ticket::updateOrCreate(
             ['conversation_id' => $conversationId],
             [
                 'category_id' => null,
@@ -51,6 +56,21 @@ class TicketService
                 'status' => TicketStatus::PendingTriage,
             ],
         );
+
+        $this->notifyIfNew($ticket);
+
+        return $ticket;
+    }
+
+    /**
+     * Avisa o painel do departamento só quando o ticket é novo
+     * ou mudou de departamento (ex.: saiu da triagem).
+     */
+    private function notifyIfNew(Ticket $ticket): void
+    {
+        if ($ticket->wasRecentlyCreated || $ticket->wasChanged('department_id')) {
+            event(new TicketCreated($ticket));
+        }
     }
 
     /**
