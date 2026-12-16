@@ -14,7 +14,7 @@ The AI only classifies and routes. It does not answer users or resolve requests:
 | Folder | Content |
 |---|---|
 | `/` | Laravel API, workers, Reverb and business modules |
-| `frontend/` | Angular: login, user chat and (coming soon) operator panels |
+| `frontend/` | Angular: login, user chat and operator panels (in development) |
 
 ## Architecture
 
@@ -111,9 +111,17 @@ A new conversation follows the same flow: the first message is saved in the same
 3. If the confidence is greater than or equal to `smartcenter.classification.min_confidence` (0.7), the ticket is created in the category's department.
 4. Otherwise, the ticket goes to the **triage** department for manual decision.
 
+Verified end to end through the chat with the queue running: a message like "my computer won't turn on" becomes a successful classification (`TECHNICAL_SUPPORT`) and an open ticket in the Technical Support department.
+
 ### Failures
 
 If the Job fails 3 times, it is routed through the `smartcenter.failed` exchange to the `default.dlq` queue. The user's message is already persisted, so nothing is lost.
+
+### Human service (in development)
+
+1. The operator sees the tickets of their department in a panel.
+2. The operator takes a ticket, which must be protected against concurrent takeovers.
+3. The operator replies through the chat and updates the ticket status.
 
 ## Classification contract
 
@@ -187,8 +195,8 @@ The target of 1 million simultaneous connections is a goal to be validated with 
 | 2. Chat (conversations, messages, history) | Done |
 | 3. Real time (Reverb, private channels) | Done |
 | 4. Messaging (RabbitMQ, retries, DLQ) | Done |
-| 5. Local AI (Ollama, confidence, triage) | In development (low-confidence and Ollama-down tests pending) |
-| 6. Operators (panels, assignment, replies) | Planned |
+| 5. Local AI (Ollama, confidence, triage) | Working end to end (low-confidence and Ollama-down tests pending) |
+| 6. Operators (department panels, take ticket, replies, status) | In development |
 | 7. Scalability (containers, monitoring, load tests) | Planned |
 
 ## MVP acceptance criteria
