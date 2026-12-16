@@ -21,10 +21,25 @@ class AuthController extends Controller
 
         $token = $user->createToken('api-token')->plainTextToken;
 
+        $user->load('operator');
+
         return response()->json([
             'token' => $token,
             'user' => new UserResource($user),
         ]);
+    }
+
+    public function me(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if ($user === null) {
+            return response()->json(['message' => 'Unauthenticated'], 401);
+        }
+
+        $user->load('operator');
+
+        return response()->json(new UserResource($user));
     }
 
     public function logout(Request $request): JsonResponse

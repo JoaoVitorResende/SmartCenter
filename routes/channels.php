@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Chat\Models\Conversation;
+use App\Modules\Tickets\Models\Ticket;
 use Illuminate\Support\Facades\Broadcast;
 
 Broadcast::channel('conversations.{conversationId}', function ($user, $conversationId) {
@@ -14,9 +15,21 @@ Broadcast::channel('conversations.{conversationId}', function ($user, $conversat
         return false;
     }
 
-    // Por enquanto só o dono da conversa.
-    // Operadores entram na Fase 6.
-    return (int) $user->id === (int) $conversation->user_id;
+    // Dono da conversa
+    if ((int) $user->id === (int) $conversation->user_id) {
+        return true;
+    }
+
+    // Operador que assumiu o ticket da conversa
+    $operator = $user->operator;
+
+    if ($operator === null) {
+        return false;
+    }
+
+    return Ticket::where('conversation_id', $conversation->id)
+        ->where('operator_id', $operator->id)
+        ->exists();
 });
 
 Broadcast::channel('departments.{departmentId}', function ($user, $departmentId) {

@@ -4,13 +4,18 @@ import Pusher from 'pusher-js';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../auth/auth.service';
 import { Message } from '../../features/chat/chat.service';
-
-// Ajuste o caminho do import de Message se o seu chat.service estiver em outra pasta.
+import { TicketEvent } from '../../features/operator/operator.service';
 
 declare global {
   interface Window {
     Pusher: typeof Pusher;
   }
+}
+
+export interface DepartmentHandlers {
+  onCreated: (event: TicketEvent) => void;
+  onAssigned: (event: TicketEvent) => void;
+  onUpdated: (event: TicketEvent) => void;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -19,6 +24,7 @@ export class RealtimeService {
 
   private echo: Echo<'reverb'> | null = null;
   private currentChannel: string | null = null;
+  private currentDepartmentChannel: string | null = null;
 
   subscribe(conversationId: number, onMessage: (message: Message) => void): void {
     this.leave();
@@ -47,9 +53,39 @@ export class RealtimeService {
     this.currentChannel = null;
   }
 
+  // Painel do operador: eventos de tickets do departamento.
+  subscribeDepartment(departmentId: number, handlers: DepartmentHandlers): void {
+    this.leaveDepartment();
+
+    const echo = this.getEcho();
+
+    if (echo === null) {
+      return;
+    }
+
+    const channelName = `departments.${departmentId}`;
+
+    echo
+      .private(channelName)
+      .listen('.TicketCreated', (event: TicketEvent) => handlers.onCreated(event))
+      .listen('.TicketAssigned', (event: TicketEvent) => handlers.onAssigned(event))
+      .listen('.TicketUpdated', (event: TicketEvent) => handlers.onUpdated(event));
+
+    this.currentDepartmentChannel = channelName;
+  }
+
+  leaveDepartment(): void {
+    if (this.echo !== null && this.currentDepartmentChannel !== null) {
+      this.echo.leave(this.currentDepartmentChannel);
+    }
+
+    this.currentDepartmentChannel = null;
+  }
+
   // Chamar no logout: a conexão guarda o token antigo.
   disconnect(): void {
     this.leave();
+    this.leaveDepartment();
 
     if (this.echo !== null) {
       this.echo.disconnect();

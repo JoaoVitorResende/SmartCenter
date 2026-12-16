@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard } from './core/auth/auth.guard';
+import { customerGuard, operatorGuard } from './core/auth/auth.guard';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'chat' },
@@ -10,8 +10,24 @@ export const routes: Routes = [
   },
   {
     path: 'chat',
-    canActivate: [authGuard],
+    canActivate: [customerGuard],
     loadComponent: () => import('./features/chat/chat.component').then((m) => m.ChatComponent),
+  },
+  {
+    path: 'operator',
+    canActivate: [operatorGuard],
+    loadComponent: () =>
+      import('./features/operator/operator-tickets/operator-tickets.component').then(
+        (m) => m.OperatorTicketsComponent,
+      ),
+  },
+  {
+    path: 'operator/tickets/:ticketId',
+    canActivate: [operatorGuard],
+    loadComponent: () =>
+      import('./features/operator/operator-attendance/operator-attendance.component').then(
+        (m) => m.OperatorAttendanceComponent,
+      ),
   },
   { path: '**', redirectTo: 'chat' },
 ];

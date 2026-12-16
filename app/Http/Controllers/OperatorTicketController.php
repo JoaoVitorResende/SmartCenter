@@ -33,6 +33,21 @@ class OperatorTicketController extends Controller
         return TicketResource::collection($query->paginate(20));
     }
 
+    public function show(Request $request, int $id)
+    {
+        $operator = $this->currentOperator($request);
+
+        $ticket = Ticket::findOrFail($id);
+
+        abort_if(
+            $ticket->department_id !== $operator->department_id,
+            403,
+            'Ticket de outro departamento.'
+        );
+
+        return new TicketResource($ticket);
+    }
+
     public function assign(Request $request, int $id)
     {
         $operator = $this->currentOperator($request);

@@ -61,7 +61,8 @@ export class LoginComponent {
     this.auth.login(email.trim(), password).subscribe({
       next: () => {
         this.loading.set(false);
-        this.router.navigate(['/chat']);
+        // Operador vai para o painel; cliente, para o chat.
+        this.router.navigateByUrl(this.auth.homeRoute());
       },
       error: (error: HttpErrorResponse) => {
         this.loading.set(false);

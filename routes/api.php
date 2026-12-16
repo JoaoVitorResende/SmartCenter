@@ -26,8 +26,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/conversations/{id}/messages', [MessageController::class, 'store'])->whereNumber('id');
 
     Route::prefix('operator')->group(function () {
-        Route::get('/tickets', [OperatorTicketController::class, 'index']);
-        Route::post('/tickets/{id}/assign', [OperatorTicketController::class, 'assign'])->whereNumber('id');
-        Route::patch('/tickets/{id}/status', [OperatorTicketController::class, 'updateStatus'])->whereNumber('id');
-    });
+    Route::get('/tickets', [OperatorTicketController::class, 'index']);
+    Route::get('/tickets/{id}', [OperatorTicketController::class, 'show'])->whereNumber('id');
+    Route::post('/tickets/{id}/assign', [OperatorTicketController::class, 'assign'])->whereNumber('id');
+    Route::patch('/tickets/{id}/status', [OperatorTicketController::class, 'updateStatus'])->whereNumber('id');
+});
+
+    Route::get('/me', [AuthController::class, 'me']);
 });

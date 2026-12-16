@@ -3,10 +3,16 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
+export type UserRole = 'customer' | 'operator' | 'admin';
+
 export interface User {
   id: number;
   name: string;
   email: string;
+  // Sessões salvas antes da Fase 6 não têm estes campos.
+  role?: UserRole;
+  operator_id?: number | null;
+  department_id?: number | null;
 }
 
 export interface LoginResponse {
@@ -26,9 +32,15 @@ export class AuthService {
 
   readonly user = this.userSignal.asReadonly();
   readonly isAuthenticated = computed(() => this.tokenSignal() !== null);
+  readonly isOperator = computed(() => this.userSignal()?.role === 'operator');
 
   getToken(): string | null {
     return this.tokenSignal();
+  }
+
+  // Rota inicial de cada papel.
+  homeRoute(): string {
+    return this.isOperator() ? '/operator' : '/chat';
   }
 
   login(email: string, password: string): Observable<LoginResponse> {

@@ -21,6 +21,11 @@ class TicketAssigned implements ShouldBroadcast
         return [new PrivateChannel('departments.' . $this->ticket->department_id)];
     }
 
+    public function broadcastAs(): string
+    {
+        return 'TicketAssigned';
+    }
+
     public function broadcastWith(): array
     {
         return [
