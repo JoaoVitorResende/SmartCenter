@@ -1,7 +1,50 @@
+x-laravel: &laravel
+  build:
+    context: .
+    dockerfile: Dockerfile
+  env_file: .env
+  # Dentro dos containers os serviços são acessados pelo nome, não por 127.0.0.1.
+  environment:
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_PORT: 5432
+    DB_DATABASE: smartcenter
+    DB_USERNAME: smartcenter
+    DB_PASSWORD: smartcenter_dev
+    RABBITMQ_HOST: rabbitmq
+    REDIS_HOST: redis
+    # A API e o worker publicam eventos no Reverb por este endereço.
+    REVERB_HOST: reverb
+    REVERB_PORT: 8080
+    # TODO Ollama: depende do nome da variável em config/smartcenter.php.
+    # Ele roda na máquina, então o endereço será http://host.docker.internal:11434
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  profiles: ["app"]
+
 services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: smartcenter-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: smartcenter
+      POSTGRES_USER: smartcenter
+      POSTGRES_PASSWORD: smartcenter_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartcenter -d smartcenter"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   rabbitmq:
     image: rabbitmq:3-management
     container_name: smartcenter-rabbitmq
+    restart: unless-stopped
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -10,6 +53,99 @@ services:
       RABBITMQ_DEFAULT_PASS: guest
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: smartcenter-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Roda as migrations uma vez e termina; a API só sobe depois dele.
+  migrate:
+    <<: *laravel
+    container_name: smartcenter-migrate
+    command: php artisan migrate --force
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *laravel
+    container_name: smartcenter-api
+    restart: unless-stopped
+    command: php artisan serve --host=0.0.0.0 --port=8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      reverb:
+        condition: service_started
+
+  reverb:
+    <<: *laravel
+    container_name: smartcenter-reverb
+    restart: unless-stopped
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080
+    environment:
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: smartcenter
+      DB_USERNAME: smartcenter
+      DB_PASSWORD: smartcenter_dev
+      REDIS_HOST: redis
+      # Usa o Redis para compartilhar eventos entre instâncias do Reverb.
+      REVERB_SCALING_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  worker:
+    <<: *laravel
+    container_name: smartcenter-worker
+    restart: unless-stopped
+    command: php artisan queue:work
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      reverb:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: smartcenter-frontend
+    restart: unless-stopped
+    ports:
+      - "4200:80"
+    profiles: ["app"]
 
 volumes:
+  postgres_data:
   rabbitmq_data:
+  redis_data:
