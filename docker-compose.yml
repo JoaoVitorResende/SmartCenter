@@ -1,25 +1,26 @@
+x-laravel-env: &laravel-env
+  DB_CONNECTION: pgsql
+  DB_HOST: postgres
+  DB_PORT: 5432
+  DB_DATABASE: smartcenter
+  DB_USERNAME: smartcenter
+  DB_PASSWORD: smartcenter_dev
+  QUEUE_CONNECTION: rabbitmq
+  RABBITMQ_HOST: rabbitmq
+  REDIS_HOST: redis
+  # A API e o worker publicam eventos no Reverb por este endereço.
+  REVERB_HOST: reverb
+  REVERB_PORT: 8080
+  # O Ollama roda em um container.
+  OLLAMA_URL: http://ollama:11434
+
 x-laravel: &laravel
   build:
     context: .
     dockerfile: Dockerfile
   env_file: .env
-  # Dentro dos containers os serviços são acessados pelo nome, não por 127.0.0.1.
   environment:
-    DB_CONNECTION: pgsql
-    DB_HOST: postgres
-    DB_PORT: 5432
-    DB_DATABASE: smartcenter
-    DB_USERNAME: smartcenter
-    DB_PASSWORD: smartcenter_dev
-    RABBITMQ_HOST: rabbitmq
-    REDIS_HOST: redis
-    # A API e o worker publicam eventos no Reverb por este endereço.
-    REVERB_HOST: reverb
-    REVERB_PORT: 8080
-    # TODO Ollama: depende do nome da variável em config/smartcenter.php.
-    # Ele roda na máquina, então o endereço será http://host.docker.internal:11434
-  extra_hosts:
-    - "host.docker.internal:host-gateway"
+    <<: *laravel-env
   profiles: ["app"]
 
 services:
@@ -59,6 +60,26 @@ services:
       timeout: 5s
       retries: 10
 
+  # Cria exchange, DLQ, binding e a fila default (com DLX). Roda uma vez e termina.
+  rabbitmq-setup:
+    image: curlimages/curl:8.11.1
+    container_name: smartcenter-rabbitmq-setup
+    restart: "no"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        API=http://rabbitmq:15672/api
+        H='content-type: application/json'
+        curl -fsS -u guest:guest -H "$$H" -X PUT "$$API/exchanges/%2F/smartcenter.failed" -d '{"type":"direct","durable":true}'
+        curl -fsS -u guest:guest -H "$$H" -X PUT "$$API/queues/%2F/default.dlq" -d '{"durable":true}'
+        curl -fsS -u guest:guest -H "$$H" -X POST "$$API/bindings/%2F/e/smartcenter.failed/q/default.dlq" -d '{"routing_key":"default.failed"}'
+        curl -fsS -u guest:guest -H "$$H" -X PUT "$$API/queues/%2F/default" -d '{"durable":true,"arguments":{"x-dead-letter-exchange":"smartcenter.failed","x-dead-letter-routing-key":"default.failed"}}'
+        echo "RabbitMQ queues ready"
+
   redis:
     image: redis:7-alpine
     container_name: smartcenter-redis
@@ -73,7 +94,42 @@ services:
       timeout: 3s
       retries: 10
 
-  # Roda as migrations uma vez e termina; a API só sobe depois dele.
+  ollama:
+    image: ollama/ollama:latest
+    container_name: smartcenter-ollama
+    restart: unless-stopped
+    # Porta 11435 no host para não conflitar com um Ollama local (11434).
+    ports:
+      - "11435:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    # GPU NVIDIA (opcional, exige WSL2 + NVIDIA Container Toolkit):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Baixa o modelo uma vez (fica salvo no volume) e termina.
+  ollama-pull:
+    image: ollama/ollama:latest
+    container_name: smartcenter-ollama-pull
+    profiles: ["app"]
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["ollama", "pull", "llama3.2:3b"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  # Roda as migrations uma vez e termina; a API e o worker só sobem depois dele.
   migrate:
     <<: *laravel
     container_name: smartcenter-migrate
@@ -92,8 +148,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-setup:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       reverb:
@@ -105,13 +161,7 @@ services:
     restart: unless-stopped
     command: php artisan reverb:start --host=0.0.0.0 --port=8080
     environment:
-      DB_CONNECTION: pgsql
-      DB_HOST: postgres
-      DB_PORT: 5432
-      DB_DATABASE: smartcenter
-      DB_USERNAME: smartcenter
-      DB_PASSWORD: smartcenter_dev
-      REDIS_HOST: redis
+      <<: *laravel-env
       # Usa o Redis para compartilhar eventos entre instâncias do Reverb.
       REVERB_SCALING_ENABLED: "true"
     ports:
@@ -124,16 +174,17 @@ services:
 
   worker:
     <<: *laravel
-    container_name: smartcenter-worker
     restart: unless-stopped
     command: php artisan queue:work
     depends_on:
       migrate:
         condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-setup:
+        condition: service_completed_successfully
       reverb:
         condition: service_started
+      ollama:
+        condition: service_healthy
 
   frontend:
     build:
@@ -149,3 +200,4 @@ volumes:
   postgres_data:
   rabbitmq_data:
   redis_data:
+  ollama_data:
