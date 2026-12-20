@@ -49,11 +49,15 @@ services:
     ports:
       - "5672:5672"
       - "15672:15672"
+      # Métricas do plugin rabbitmq_prometheus.
+      - "15692:15692"
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+      # Habilita o plugin rabbitmq_prometheus (além do management).
+      - ./observability/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -196,8 +200,71 @@ services:
       - "4200:80"
     profiles: ["app"]
 
+  # ---------------------------------------------------------------
+  # Observabilidade (profile "observability")
+  # Subir com: docker compose --profile observability up -d
+  # ---------------------------------------------------------------
+
+  # Coleta as métricas dos exporters e do RabbitMQ.
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: smartcenter-prometheus
+    restart: unless-stopped
+    profiles: ["observability"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - postgres-exporter
+      - redis-exporter
+
+  # Dashboards. Usuário e senha: admin / admin (troque fora do ambiente local).
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: smartcenter-grafana
+    restart: unless-stopped
+    profiles: ["observability"]
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+  # Expõe métricas do PostgreSQL.
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.16.0
+    container_name: smartcenter-postgres-exporter
+    restart: unless-stopped
+    profiles: ["observability"]
+    environment:
+      DATA_SOURCE_NAME: "postgresql://smartcenter:smartcenter_dev@postgres:5432/smartcenter?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Expõe métricas do Redis.
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.66.0
+    container_name: smartcenter-redis-exporter
+    restart: unless-stopped
+    profiles: ["observability"]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   rabbitmq_data:
   redis_data:
   ollama_data:
+  prometheus_data:
+  grafana_data:
