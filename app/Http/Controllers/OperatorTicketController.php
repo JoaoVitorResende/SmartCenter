@@ -13,9 +13,7 @@ use Illuminate\Validation\Rule;
 
 class OperatorTicketController extends Controller
 {
-    public function __construct(private TicketAssignmentService $assignmentService)
-    {
-    }
+    public function __construct(private TicketAssignmentService $assignmentService) {}
 
     public function index(Request $request)
     {

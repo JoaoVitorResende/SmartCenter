@@ -5,7 +5,7 @@ use App\Modules\Tickets\Models\Ticket;
 use Illuminate\Support\Facades\Broadcast;
 
 Broadcast::channel('conversations.{conversationId}', function ($user, $conversationId) {
-    if (!is_numeric($conversationId)) {
+    if (! is_numeric($conversationId)) {
         return false;
     }
 
@@ -33,7 +33,7 @@ Broadcast::channel('conversations.{conversationId}', function ($user, $conversat
 });
 
 Broadcast::channel('departments.{departmentId}', function ($user, $departmentId) {
-    if (!is_numeric($departmentId)) {
+    if (! is_numeric($departmentId)) {
         return false;
     }
 

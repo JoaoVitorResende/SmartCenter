@@ -4,6 +4,4 @@ namespace App\Modules\ArtificialIntelligence\Exceptions;
 
 use RuntimeException;
 
-class ClassificationException extends RuntimeException
-{
-}
+class ClassificationException extends RuntimeException {}

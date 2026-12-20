@@ -40,9 +40,7 @@ class ClassifyMessageJob implements ShouldQueue
      */
     public int $timeout = 150;
 
-    public function __construct(public int $messageId)
-    {
-    }
+    public function __construct(public int $messageId) {}
 
     public function handle(MessageClassifierInterface $classifier, TicketService $tickets): void
     {
@@ -58,7 +56,7 @@ class ClassifyMessageJob implements ShouldQueue
         }
 
         // Só mensagens do cliente são classificadas.
-        if (!$this->isCustomerMessage($message)) {
+        if (! $this->isCustomerMessage($message)) {
             return;
         }
 
@@ -131,7 +129,7 @@ class ClassifyMessageJob implements ShouldQueue
         try {
             $message = Message::find($this->messageId);
 
-            if ($message === null || !$this->isCustomerMessage($message)) {
+            if ($message === null || ! $this->isCustomerMessage($message)) {
                 return;
             }
 
@@ -164,7 +162,7 @@ class ClassifyMessageJob implements ShouldQueue
                 ClassificationStatus::Failed,
                 null,
                 $result,
-                'Categoria não cadastrada no banco: ' . $result->category->value,
+                'Categoria não cadastrada no banco: '.$result->category->value,
             );
 
             $tickets->sendToTriage($message->conversation_id, $confidence);
@@ -184,7 +182,7 @@ class ClassifyMessageJob implements ShouldQueue
     }
 
     /**
-     * @param array<string, mixed>|null $raw
+     * @param  array<string, mixed>|null  $raw
      */
     private function record(
         Message $message,
@@ -210,7 +208,7 @@ class ClassifyMessageJob implements ShouldQueue
     {
         $senderType = $message->sender_type;
 
-        if (!$senderType instanceof SenderType) {
+        if (! $senderType instanceof SenderType) {
             $senderType = SenderType::tryFrom((string) $senderType);
         }
 

@@ -33,40 +33,40 @@ TXT;
                 ->acceptJson()
                 ->post('/api/chat', $this->buildPayload($model, $message));
         } catch (ConnectionException $e) {
-            throw new ClassificationException('Ollama indisponível: ' . $e->getMessage(), 0, $e);
+            throw new ClassificationException('Ollama indisponível: '.$e->getMessage(), 0, $e);
         }
 
         if ($response->failed()) {
-            throw new ClassificationException('Ollama respondeu com status ' . $response->status() . '.');
+            throw new ClassificationException('Ollama respondeu com status '.$response->status().'.');
         }
 
         $content = $response->json('message.content');
 
-        if (!is_string($content) || trim($content) === '') {
+        if (! is_string($content) || trim($content) === '') {
             throw new InvalidOutputException('Ollama devolveu uma resposta vazia.');
         }
 
         $data = json_decode($content, true);
 
-        if (!is_array($data)) {
+        if (! is_array($data)) {
             throw new InvalidOutputException('A resposta do Ollama não é um JSON válido.', $content);
         }
 
         $rawCategory = $data['category'] ?? null;
 
-        if (!is_string($rawCategory)) {
+        if (! is_string($rawCategory)) {
             throw new InvalidOutputException('A resposta do Ollama não traz a categoria.', $content);
         }
 
         $category = MessageCategory::tryFrom($rawCategory);
 
         if ($category === null) {
-            throw new InvalidOutputException('Categoria inválida devolvida pelo Ollama: ' . $rawCategory, $content);
+            throw new InvalidOutputException('Categoria inválida devolvida pelo Ollama: '.$rawCategory, $content);
         }
 
         $rawConfidence = $data['confidence'] ?? null;
 
-        if (!is_numeric($rawConfidence)) {
+        if (! is_numeric($rawConfidence)) {
             throw new InvalidOutputException('A resposta do Ollama não traz uma confiança numérica.', $content);
         }
 

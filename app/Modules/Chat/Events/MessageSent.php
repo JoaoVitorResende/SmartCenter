@@ -15,9 +15,7 @@ class MessageSent implements ShouldBroadcast
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
-    public function __construct(public Message $message)
-    {
-    }
+    public function __construct(public Message $message) {}
 
     /**
      * @return array<int, Channel>
@@ -25,7 +23,7 @@ class MessageSent implements ShouldBroadcast
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel('conversations.' . $this->message->conversation_id),
+            new PrivateChannel('conversations.'.$this->message->conversation_id),
         ];
     }
 

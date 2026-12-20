@@ -25,7 +25,7 @@ class TicketAssignmentService
 
             // Só tickets ainda não atendidos podem ser assumidos
             abort_if(
-                !in_array($ticket->status, [TicketStatus::Open, TicketStatus::PendingTriage], true),
+                ! in_array($ticket->status, [TicketStatus::Open, TicketStatus::PendingTriage], true),
                 409,
                 'Ticket não está disponível para atendimento.'
             );

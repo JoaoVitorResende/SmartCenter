@@ -86,7 +86,7 @@ class MessageController extends Controller
         }
 
         // Só mensagens de cliente passam pela classificação da IA.
-        if (!$isOperator) {
+        if (! $isOperator) {
             try {
                 ClassifyMessageJob::dispatch($message->id);
             } catch (Throwable $e) {

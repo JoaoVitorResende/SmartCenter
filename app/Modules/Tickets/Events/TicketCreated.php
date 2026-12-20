@@ -12,13 +12,11 @@ class TicketCreated implements ShouldBroadcast
 {
     use Dispatchable, InteractsWithSockets;
 
-    public function __construct(public Ticket $ticket)
-    {
-    }
+    public function __construct(public Ticket $ticket) {}
 
     public function broadcastOn(): array
     {
-        return [new PrivateChannel('departments.' . $this->ticket->department_id)];
+        return [new PrivateChannel('departments.'.$this->ticket->department_id)];
     }
 
     public function broadcastAs(): string
