@@ -6,8 +6,13 @@
 ![RabbitMQ](https://img.shields.io/badge/RabbitMQ-FF6600?style=for-the-badge&logo=rabbitmq&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?style=for-the-badge&logo=prometheus&logoColor=white)
+![Grafana](https://img.shields.io/badge/Grafana-F46800?style=for-the-badge&logo=grafana&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
 
-Customer service platform built with **PHP / Laravel** as a **modular monolith**, with asynchronous processing via **RabbitMQ**, real time with **Laravel Reverb**, and request classification by a local AI (**Ollama**). The whole stack runs with Docker Compose.
+[![CI](https://github.com/JoaoVitorResende/SmartCenter/actions/workflows/ci.yml/badge.svg)](https://github.com/JoaoVitorResende/SmartCenter/actions/workflows/ci.yml)
+
+Customer service platform built with **PHP / Laravel** as a **modular monolith**, with asynchronous processing via **RabbitMQ**, real time with **Laravel Reverb**, and request classification by a local AI (**Ollama**). The whole stack runs with Docker Compose, with optional metrics and dashboards (**Prometheus** and **Grafana**) and continuous integration on **GitHub Actions**.
 
 The AI only classifies and routes. It does not answer users or resolve requests: after routing, the service is handled by human operators.
 
@@ -17,6 +22,8 @@ The AI only classifies and routes. It does not answer users or resolve requests:
 |---|---|
 | `/` | Laravel API, workers, Reverb and business modules |
 | `frontend/` | Angular: login, user chat and operator panel |
+| `observability/` | Prometheus, Grafana and RabbitMQ plugin configuration |
+| `.github/workflows/` | Continuous integration pipeline |
 
 ## Architecture
 
@@ -54,11 +61,13 @@ flowchart LR
 
 **Legend:** solid arrows = synchronous calls; dashed = asynchronous (Jobs and events) or WebSocket.
 
+The observability stack is described in its own [section](#observability).
+
 ## Components
 
 **Angular** - front-end. Authenticates with a Bearer token (Sanctum), consumes the API and listens to private channels via Laravel Echo. Login redirects by role: customers go to the chat, operators go to the ticket panel.
 
-**Laravel API** - authentication, validation, business rules and persistence. Saves the message, dispatches the Job and the event, and acknowledges receipt without waiting for the AI.
+**Laravel API** - authentication, validation, business rules and persistence. Saves the message, dispatches the Job and the event, and acknowledges receipt without waiting for the AI. It also exposes application metrics at `GET /metrics`.
 
 **Laravel Reverb** - delivers events over WebSocket on private channels (`conversations.{id}` for customers and operators in a conversation, `departments.{id}` for department panels), authorized per user.
 
@@ -71,6 +80,8 @@ flowchart LR
 **Ollama** - runs the `llama3.2:3b` model in its own container and returns the classification as structured JSON (JSON Schema).
 
 **PostgreSQL** - transactional data and history, including every classification for auditing.
+
+**Prometheus and Grafana** - Prometheus scrapes metrics from RabbitMQ, PostgreSQL, Redis and the API; Grafana draws the dashboards. Optional, enabled by a Compose profile.
 
 ## Modules
 
@@ -171,14 +182,67 @@ The backend validates the content and maps the category to a department. The mod
 | GET/POST | `/api/conversations` | List and create conversations (with the first message) |
 | GET/POST | `/api/conversations/{id}/messages` | List and send messages |
 | * | `/api/operator/tickets` | Operator routes: list department tickets, take, update status |
+| GET | `/metrics` | Application metrics in Prometheus format (public, see [Observability](#observability)) |
 
-Routes protected with `auth:sanctum`. Operator routes are restricted to operators.
+Routes under `/api` are protected with `auth:sanctum`, except registration and login. Operator routes are restricted to operators.
 
 ## Data model
 
 `users`, `operators`, `departments`, `conversations`, `messages`, `categories`, `tickets`, `ticket_assignments`, `ai_classifications`
 
 User roles: customer, operator and admin. Messages store the sender type, and conversations and tickets use status enums.
+
+## Observability
+
+Optional Compose profile (`observability`) with Prometheus, Grafana and exporters for PostgreSQL and Redis. RabbitMQ metrics come from its built-in `rabbitmq_prometheus` plugin.
+
+```mermaid
+flowchart LR
+    Rabbit["RabbitMQ<br/><small>:15692 plugin</small>"]
+    PgExp["postgres-exporter"]
+    RedisExp["redis-exporter"]
+    Api["Laravel API<br/><small>GET /metrics</small>"]
+    Prom["Prometheus<br/><small>scrape every 15s</small>"]
+    Graf["Grafana<br/><small>dashboards</small>"]
+
+    Rabbit --> Prom
+    PgExp --> Prom
+    RedisExp --> Prom
+    Api --> Prom
+    Prom --> Graf
+```
+
+Each service exposes its numbers as plain text. Prometheus visits every target every 15 seconds and stores the values as time series, and Grafana queries Prometheus (PromQL) to draw the panels.
+
+### Application metrics
+
+`MetricsController` serves `GET /metrics` with plain database queries, without extra packages:
+
+| Metric | Type | Description |
+|---|---|---|
+| `smartcenter_tickets{status}` | gauge | Tickets by status, including `pending_triage` |
+| `smartcenter_ai_classifications_total{status}` | counter | AI classifications by result |
+| `smartcenter_ai_classification_avg_duration_seconds` | gauge | Average duration of successful classifications in the last hour (omitted when there are none) |
+
+Ollama exposes no metrics of its own, so its latency and failures are read from `ai_classifications`.
+
+### Dashboards
+
+Imported from grafana.com (*Dashboards > New > Import*): RabbitMQ-Overview (ID 10991), plus the community dashboards for PostgreSQL Database and Redis Dashboard for Prometheus Redis Exporter. The SmartCenter dashboard (tickets, classifications and duration) is built in the Grafana UI from the `smartcenter_*` metrics. Dashboards live in the `grafana_data` volume, not in the repository.
+
+The `/metrics` endpoint is unauthenticated. Protect it by network or token before exposing the API publicly, and change the default Grafana password.
+
+## Continuous integration
+
+Every push and pull request runs `.github/workflows/ci.yml`:
+
+| Job | What it does |
+|---|---|
+| backend | Pint style check (`pint --test`) and the Laravel test suite against PostgreSQL |
+| frontend | `npm ci` and a production build of the Angular app |
+| docker | Builds the API image (no push), after backend and frontend pass |
+
+The pipeline only validates. It does not publish images or deploy.
 
 ## Architecture decisions
 
@@ -193,11 +257,14 @@ User roles: customer, operator and admin. Messages store the sender type, and co
 - **Fault-tolerant broadcast:** a Reverb failure does not break message sending (try/catch in the controllers).
 - **DLQ:** Jobs that exhaust their attempts are isolated for analysis and reprocessing.
 - **RabbitMQ via adapter:** Laravel has no native driver; the project uses `vladimir-yuldashev/laravel-queue-rabbitmq`.
+- **RabbitMQ without Horizon:** Laravel Horizon only works with Redis queues. RabbitMQ was kept because it provides the DLQ and fits the architecture, so queues are monitored through the RabbitMQ metrics plugin and Grafana instead.
+- **Grafana stack instead of Datadog:** free, open source and runs in the same Compose file.
+- **Metrics from the database:** the `/metrics` endpoint reads counts straight from PostgreSQL, so every number can be traced to a query.
 - **Everything in containers:** including Ollama, so cloning the repository is enough to run the project. A one-shot service creates the RabbitMQ queues and DLQ, and another downloads the model.
 
 ## Stack
 
-PHP, Laravel, Sanctum, Angular, Laravel Echo, PostgreSQL, RabbitMQ, Laravel Queue, Laravel Reverb, Redis, Ollama (`llama3.2:3b`), Docker and Docker Compose.
+PHP, Laravel, Sanctum, Angular, Laravel Echo, PostgreSQL, RabbitMQ, Laravel Queue, Laravel Reverb, Redis, Ollama (`llama3.2:3b`), Docker and Docker Compose, Prometheus, Grafana, GitHub Actions.
 
 ## Scalability
 
@@ -215,7 +282,7 @@ The target of 1 million simultaneous connections is a goal to be validated with 
 | 4. Messaging (RabbitMQ, retries, DLQ) | Done |
 | 5. Local AI (Ollama, confidence, triage) | Done (low-confidence test pending) |
 | 6. Operators (department panels, take ticket, replies, status) | Done (forwarding from triage pending) |
-| 7. Scalability (containers, monitoring, load tests) | In progress: containers done; monitoring and load tests planned |
+| 7. Scalability (containers, CI, monitoring, load tests) | In progress: containers, CI, metrics and dashboards done; alerts, logs, delivery and load tests planned |
 
 ## MVP acceptance criteria
 
@@ -280,13 +347,30 @@ The seeder creates an operator for the Finance department: `operador.financeiro@
 
 Log in as the customer in one window and as the operator in another, send a message such as "my invoice shows the wrong amount" and watch the ticket appear in the operator panel.
 
+### Observability (optional)
+
+```bash
+docker compose --profile app --profile observability up -d
+```
+
+To enable both profiles by default, add `COMPOSE_PROFILES=app,observability` to the `.env`.
+
+| Service | URL |
+|---|---|
+| Prometheus | http://localhost:9090 (targets at `/targets`) |
+| Grafana | http://localhost:3000 (admin / admin) |
+| RabbitMQ metrics | http://localhost:15692/metrics |
+| Application metrics | http://localhost:8000/metrics |
+
+All four targets (rabbitmq, postgres, redis, laravel) should be `UP` in Prometheus.
+
 Useful commands:
 
 ```bash
 docker compose --profile app logs -f worker api reverb
 docker compose --profile app up -d --scale worker=3
-docker compose --profile app down        # stop, keep data
-docker compose --profile app down -v     # stop and delete volumes
+docker compose --profile app --profile observability down        # stop, keep data
+docker compose --profile app --profile observability down -v     # stop and delete volumes
 ```
 
 GPU acceleration for Ollama is optional. See the commented block in `docker-compose.yml`.
@@ -323,6 +407,13 @@ npm install
 ng serve                                      # http://localhost:4200
 ```
 
+Before pushing, run the same checks as the CI:
+
+```bash
+./vendor/bin/pint        # formats the code (use --test to only check)
+php artisan test
+```
+
 ## Configuration
 
 | Variable | Description |
@@ -331,20 +422,27 @@ ng serve                                      # http://localhost:4200
 | `OLLAMA_URL` | Ollama endpoint (`http://ollama:11434` inside Docker). |
 | `OLLAMA_MODEL` | Model used for classification. |
 | `OLLAMA_TIMEOUT` | Request timeout in seconds. The first call loads the model and is slower. |
+| `COMPOSE_PROFILES` | Optional. Profiles started by default, for example `app,observability`. |
 
 The `default` queue has `x-dead-letter-exchange` (`smartcenter.failed`) and `x-dead-letter-routing-key` (`default.failed`) so failed Jobs reach `default.dlq`. In Docker this is created automatically.
 
 ## Roadmap
 
+- Alerts in Grafana (dead-letter queue with messages, triage backlog, failed classifications)
+- Centralized logs with Loki
+- Continuous delivery: publish images to GHCR and deploy
 - Forward tickets from triage to a department
 - Customer registration screen in the Angular app
 - Test for the low-confidence path
-- Monitoring, queue observability and load tests
+- Progressive load tests
 
 ## References
 
 - [Laravel](https://laravel.com/docs)
 - [Laravel Reverb](https://laravel.com/docs/reverb)
 - [laravel-queue-rabbitmq](https://github.com/vyuldashev/laravel-queue-rabbitmq)
+- [RabbitMQ Prometheus plugin](https://www.rabbitmq.com/docs/prometheus)
+- [Prometheus](https://prometheus.io/docs)
+- [Grafana](https://grafana.com/docs)
 - [Ollama](https://ollama.com)
 - [Angular](https://angular.dev)
