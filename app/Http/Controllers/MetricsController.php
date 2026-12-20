@@ -63,7 +63,7 @@ class MetricsController extends Controller
         }
 
         // O formato exige uma quebra de linha no final.
-        return response(implode("\n", $lines) . "\n", 200, [
+        return response(implode("\n", $lines)."\n", 200, [
             'Content-Type' => 'text/plain; version=0.0.4; charset=utf-8',
         ]);
     }
