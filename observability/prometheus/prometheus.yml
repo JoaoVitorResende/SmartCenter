@@ -18,3 +18,9 @@ scrape_configs:
   - job_name: redis
     static_configs:
       - targets: ["redis-exporter:9121"]
+
+  # Métricas da aplicação (tickets e classificações), em GET /metrics.
+  - job_name: laravel
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:8000"]
