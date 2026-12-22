@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Modules\ArtificialIntelligence\Enums\ClassificationStatus;
 use App\Modules\Tickets\Enums\TicketStatus;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -40,11 +41,14 @@ class MetricsController extends Controller
         $lines[] = '# HELP smartcenter_ai_classifications_total Number of AI classifications by status.';
         $lines[] = '# TYPE smartcenter_ai_classifications_total counter';
 
-        foreach ($classificationCounts as $status => $total) {
+        // Percorre todos os status do enum (como nos tickets). Uma série que só passa
+        // a existir na primeira falha impede o Prometheus de enxergar o aumento 0 -> 1.
+        foreach (ClassificationStatus::cases() as $status) {
+            $total = (int) ($classificationCounts[$status->value] ?? 0);
             $lines[] = sprintf(
                 'smartcenter_ai_classifications_total{status="%s"} %d',
-                (string) $status,
-                (int) $total
+                $status->value,
+                $total
             );
         }
 
@@ -63,7 +67,7 @@ class MetricsController extends Controller
         }
 
         // O formato exige uma quebra de linha no final.
-        return response(implode("\n", $lines)."\n", 200, [
+        return response(implode("\n", $lines) . "\n", 200, [
             'Content-Type' => 'text/plain; version=0.0.4; charset=utf-8',
         ]);
     }

@@ -1,0 +1,61 @@
+groups:
+  - name: smartcenter
+    rules:
+      # Algum alvo de métricas parou de responder (container fora do ar).
+      - alert: TargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Target {{ $labels.job }} is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }} (job {{ $labels.job }}) for more than 1 minute."
+
+      # Jobs que esgotaram as tentativas caíram na DLQ e precisam de análise.
+      - alert: DeadLetterQueueHasMessages
+        expr: rabbitmq_detailed_queue_messages_ready{queue="default.dlq"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Dead-letter queue has messages"
+          description: "default.dlq holds {{ $value }} message(s). Jobs exhausted their retries and need review."
+
+      # Fila crescendo: o worker não está dando conta ou está parado.
+      - alert: DefaultQueueBacklog
+        expr: rabbitmq_detailed_queue_messages_ready{queue="default"} > 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Default queue backlog"
+          description: "The default queue has {{ $value }} messages waiting for more than 5 minutes."
+
+      # Nenhum worker consumindo a fila: as mensagens ficam sem classificação.
+      - alert: NoQueueConsumers
+        expr: rabbitmq_detailed_queue_consumers{queue="default"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No consumers on the default queue"
+          description: "No queue worker is consuming the default queue. Messages are not being classified."
+
+      # Muitos tickets esperando decisão manual: Ollama com problema ou confiança baixa demais.
+      - alert: TriageBacklog
+        expr: smartcenter_tickets{status="pending_triage"} > 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many tickets waiting for manual triage"
+          description: "{{ $value }} tickets are in pending_triage for more than 10 minutes."
+
+      # Qualquer classificação falha nos últimos 10 minutos (Ollama fora do ar, saída inválida).
+      - alert: ClassificationsFailing
+        expr: increase(smartcenter_ai_classifications_total{status="failed"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI classifications are failing"
+          description: "{{ $value | printf \"%.0f\" }} classification(s) failed in the last 10 minutes."
