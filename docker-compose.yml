@@ -13,6 +13,8 @@ x-laravel-env: &laravel-env
   REVERB_PORT: 8080
   # O Ollama roda em um container.
   OLLAMA_URL: http://ollama:11434
+  # Logs em stderr para o Docker capturar (e o Alloy enviar ao Loki).
+  LOG_CHANNEL: stderr
 
 x-laravel: &laravel
   build:
@@ -237,6 +239,32 @@ services:
       - grafana_data:/var/lib/grafana
     depends_on:
       - prometheus
+      - loki
+
+  # Armazena os logs. Consultados pelo Grafana (datasource Loki).
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: smartcenter-loki
+    restart: unless-stopped
+    profiles: ["observability"]
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./observability/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+
+  # Lê os logs dos containers pelo socket do Docker e envia ao Loki.
+  alloy:
+    image: grafana/alloy:v1.5.1
+    container_name: smartcenter-alloy
+    restart: unless-stopped
+    profiles: ["observability"]
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
 
   # Expõe métricas do PostgreSQL.
   postgres-exporter:
@@ -269,3 +297,4 @@ volumes:
   ollama_data:
   prometheus_data:
   grafana_data:
+  loki_data:

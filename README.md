@@ -12,7 +12,7 @@
 
 [![CI](https://github.com/JoaoVitorResende/SmartCenter/actions/workflows/ci.yml/badge.svg)](https://github.com/JoaoVitorResende/SmartCenter/actions/workflows/ci.yml)
 
-Customer service platform built with **PHP / Laravel** as a **modular monolith**, with asynchronous processing via **RabbitMQ**, real time with **Laravel Reverb**, and request classification by a local AI (**Ollama**). The whole stack runs with Docker Compose, with optional metrics and dashboards (**Prometheus** and **Grafana**) and continuous integration on **GitHub Actions**.
+Customer service platform built with **PHP / Laravel** as a **modular monolith**, with asynchronous processing via **RabbitMQ**, real time with **Laravel Reverb**, and request classification by a local AI (**Ollama**). The whole stack runs with Docker Compose, with optional metrics, logs and dashboards (**Prometheus**, **Loki** and **Grafana**) and continuous integration on **GitHub Actions**.
 
 The AI only classifies and routes. It does not answer users or resolve requests: after routing, the service is handled by human operators.
 
@@ -22,7 +22,7 @@ The AI only classifies and routes. It does not answer users or resolve requests:
 |---|---|
 | `/` | Laravel API, workers, Reverb and business modules |
 | `frontend/` | Angular: login, user chat and operator panel |
-| `observability/` | Prometheus, Grafana and RabbitMQ plugin configuration |
+| `observability/` | Prometheus, Grafana, Loki, Alloy and RabbitMQ plugin configuration |
 | `.github/workflows/` | Continuous integration pipeline |
 
 ## Architecture
@@ -81,7 +81,7 @@ The observability stack is described in its own [section](#observability).
 
 **PostgreSQL** - transactional data and history, including every classification for auditing.
 
-**Prometheus and Grafana** - Prometheus scrapes metrics from RabbitMQ, PostgreSQL, Redis and the API; Grafana draws the dashboards. Optional, enabled by a Compose profile.
+**Prometheus, Loki and Grafana** - Prometheus scrapes metrics from RabbitMQ, PostgreSQL, Redis and the API and evaluates the alert rules; Grafana Alloy ships the container logs to Loki; Grafana draws the dashboards and queries both. Optional, enabled by a Compose profile.
 
 ## Modules
 
@@ -194,7 +194,7 @@ User roles: customer, operator and admin. Messages store the sender type, and co
 
 ## Observability
 
-Optional Compose profile (`observability`) with Prometheus, Grafana and exporters for PostgreSQL and Redis. RabbitMQ metrics come from its built-in `rabbitmq_prometheus` plugin.
+Optional Compose profile (`observability`) with Prometheus, Loki, Grafana Alloy, Grafana and exporters for PostgreSQL and Redis. RabbitMQ metrics come from its built-in `rabbitmq_prometheus` plugin.
 
 ```mermaid
 flowchart LR
@@ -210,9 +210,16 @@ flowchart LR
     RedisExp --> Prom
     Api --> Prom
     Prom --> Graf
+    Logs["Container logs<br/><small>stdout and stderr</small>"]
+    Alloy["Grafana Alloy"]
+    Loki["Loki<br/><small>7 days</small>"]
+
+    Logs --> Alloy
+    Alloy --> Loki
+    Loki --> Graf
 ```
 
-Each service exposes its numbers as plain text. Prometheus visits every target every 15 seconds and stores the values as time series, and Grafana queries Prometheus (PromQL) to draw the panels.
+Each service exposes its numbers as plain text. Prometheus visits every target every 15 seconds and stores the values as time series, and Grafana queries Prometheus (PromQL) to draw the panels. Logs follow a second path: the containers write to stdout/stderr, Alloy reads them through the Docker socket, labels them by Compose service and sends them to Loki, which Grafana queries with LogQL.
 
 ### Application metrics
 
@@ -228,7 +235,35 @@ Ollama exposes no metrics of its own, so its latency and failures are read from 
 
 ### Dashboards
 
-Imported from grafana.com (*Dashboards > New > Import*): RabbitMQ-Overview (ID 10991), plus the community dashboards for PostgreSQL Database and Redis Dashboard for Prometheus Redis Exporter. The SmartCenter dashboard (tickets, classifications and duration) is built in the Grafana UI from the `smartcenter_*` metrics. Dashboards live in the `grafana_data` volume, not in the repository.
+The **SmartCenter Overview** dashboard is provisioned from `observability/grafana/dashboards/smartcenter-overview.json`, so it is versioned and appears by itself in the *SmartCenter* folder. It shows the dead-letter queue, the triage backlog, the default queue backlog, the number of workers, tickets by status, classifications by result, the average classification duration, messages per queue and an error log panel.
+
+Community dashboards can be imported from grafana.com (*Dashboards > New > Import*), for example RabbitMQ-Overview (ID 10991) and the ones for PostgreSQL and Redis exporters.
+
+### Alerts
+
+Rules live in `observability/prometheus/alerts.yml` and are visible at http://localhost:9090/alerts.
+
+| Alert | Fires when |
+|---|---|
+| `TargetDown` | a metrics target stops answering for 1 minute |
+| `DeadLetterQueueHasMessages` | `default.dlq` holds messages |
+| `DefaultQueueBacklog` | more than 50 messages wait in `default` for 5 minutes |
+| `NoQueueConsumers` | no worker consumes `default` for 2 minutes |
+| `TriageBacklog` | more than 10 tickets sit in `pending_triage` for 10 minutes |
+| `ClassificationsFailing` | any AI classification failed in the last 10 minutes |
+
+Per-queue RabbitMQ metrics come from a second scrape job (`/metrics/detailed`), because the default endpoint only exposes aggregated numbers. There is no notification channel yet: alerts change state in Prometheus, but nobody is paged.
+
+### Logs
+
+Laravel logs to `stderr` (`LOG_CHANNEL=stderr` in the Compose file) so Docker captures them. In Grafana, open *Explore*, choose **Loki** and query by service:
+
+```
+{service="worker"}
+{service=~"api|worker|reverb"} |~ "(?i)error|exception"
+```
+
+Logs are kept for 7 days.
 
 The `/metrics` endpoint is unauthenticated. Protect it by network or token before exposing the API publicly, and change the default Grafana password.
 
@@ -260,11 +295,13 @@ The pipeline only validates. It does not publish images or deploy.
 - **RabbitMQ without Horizon:** Laravel Horizon only works with Redis queues. RabbitMQ was kept because it provides the DLQ and fits the architecture, so queues are monitored through the RabbitMQ metrics plugin and Grafana instead.
 - **Grafana stack instead of Datadog:** free, open source and runs in the same Compose file.
 - **Metrics from the database:** the `/metrics` endpoint reads counts straight from PostgreSQL, so every number can be traced to a query.
+- **Logs on stderr, shipped by Alloy:** Laravel writes logs to `stderr` instead of a file inside the container, so any collector can read them. Grafana Alloy was chosen over Promtail, which reached end of life in 2026.
+- **Alerts as code:** rules and the main dashboard are plain files in the repository, so the observability setup is reproducible from a clone.
 - **Everything in containers:** including Ollama, so cloning the repository is enough to run the project. A one-shot service creates the RabbitMQ queues and DLQ, and another downloads the model.
 
 ## Stack
 
-PHP, Laravel, Sanctum, Angular, Laravel Echo, PostgreSQL, RabbitMQ, Laravel Queue, Laravel Reverb, Redis, Ollama (`llama3.2:3b`), Docker and Docker Compose, Prometheus, Grafana, GitHub Actions.
+PHP, Laravel, Sanctum, Angular, Laravel Echo, PostgreSQL, RabbitMQ, Laravel Queue, Laravel Reverb, Redis, Ollama (`llama3.2:3b`), Docker and Docker Compose, Prometheus, Loki, Grafana Alloy, Grafana, GitHub Actions.
 
 ## Scalability
 
@@ -282,7 +319,7 @@ The target of 1 million simultaneous connections is a goal to be validated with 
 | 4. Messaging (RabbitMQ, retries, DLQ) | Done |
 | 5. Local AI (Ollama, confidence, triage) | Done (low-confidence test pending) |
 | 6. Operators (department panels, take ticket, replies, status) | Done (forwarding from triage pending) |
-| 7. Scalability (containers, CI, monitoring, load tests) | In progress: containers, CI, metrics and dashboards done; alerts, logs, delivery and load tests planned |
+| 7. Scalability (containers, CI, monitoring, load tests) | In progress: containers, CI, metrics, dashboards, alerts and logs done; delivery and load tests planned |
 
 ## MVP acceptance criteria
 
@@ -361,8 +398,9 @@ To enable both profiles by default, add `COMPOSE_PROFILES=app,observability` to 
 | Grafana | http://localhost:3000 (admin / admin) |
 | RabbitMQ metrics | http://localhost:15692/metrics |
 | Application metrics | http://localhost:8000/metrics |
+| Loki | http://localhost:3100/ready |
 
-All four targets (rabbitmq, postgres, redis, laravel) should be `UP` in Prometheus.
+All five targets (rabbitmq, rabbitmq_queues, postgres, redis, laravel) should be `UP` in Prometheus, and the six alert rules should be inactive at `/alerts`.
 
 Useful commands:
 
@@ -428,8 +466,7 @@ The `default` queue has `x-dead-letter-exchange` (`smartcenter.failed`) and `x-d
 
 ## Roadmap
 
-- Alerts in Grafana (dead-letter queue with messages, triage backlog, failed classifications)
-- Centralized logs with Loki
+- Alert notifications (Alertmanager with Discord or e-mail)
 - Continuous delivery: publish images to GHCR and deploy
 - Forward tickets from triage to a department
 - Customer registration screen in the Angular app
